@@ -1,4 +1,5 @@
 import { isOutboundChatAllowed } from "./allowlist.js";
+import { inlineKeyboard, parseButtons } from "./buttons.js";
 import { canonicalId } from "./config.js";
 import { replyTokenScopeOk, secretsEqual, verifyReplyToken } from "./crypto.js";
 import type { AppDeps } from "./deps.js";
@@ -18,6 +19,7 @@ interface SendBody {
   wake_id?: unknown;
   disable_notification?: unknown;
   idempotency_key?: unknown;
+  buttons?: unknown;
 }
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -48,6 +50,13 @@ export async function handleSend(request: Request, deps: AppDeps): Promise<Respo
 
   const auth = await authorize(credential, deps, chatId, threadId, { allowClosed: true });
   if (!auth.ok) return auth.response;
+  const parsedButtons = parseButtons(body.buttons);
+  if (!parsedButtons.ok) return json(400, { ok: false, error: "bad_buttons" });
+  // A progress line is not the question. Buttons belong on the final answer.
+  // Operator sends have no wake, so they may carry buttons without final.
+  if (parsedButtons.rows.length > 0 && auth.wakeId !== null && !final) {
+    return json(400, { ok: false, error: "buttons_not_final" });
+  }
 
   // One final per wake, and at most one delivery per idempotency_key. Held for the token's life.
   const sendKey = auth.wakeId
@@ -68,6 +77,8 @@ export async function handleSend(request: Request, deps: AppDeps): Promise<Respo
     : auth.wakeId !== null && !final;
   const scope = scopeKey(chatId, typeof threadId === "number" ? threadId : null);
   const parts = splitTelegramText(text);
+  const keyboard = parsedButtons.rows.length > 0 ? inlineKeyboard(parsedButtons.rows) : undefined;
+  const buttonCount = parsedButtons.rows.reduce((sum, row) => sum + row.length, 0);
   const messageIds: number[] = [];
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index] ?? "";
@@ -77,9 +88,12 @@ export async function handleSend(request: Request, deps: AppDeps): Promise<Respo
       message_thread_id?: number;
       reply_to_message_id?: number;
       disable_notification?: boolean;
+      reply_markup?: ReturnType<typeof inlineKeyboard>;
     } = { chat_id: chatId, text: part, disable_notification: silent };
     if (typeof threadId === "number") input.message_thread_id = threadId;
     if (index === 0 && typeof replyTo === "number") input.reply_to_message_id = replyTo;
+    // The choice answers the whole reply. When the text is split, the keyboard sits on the last bubble.
+    if (keyboard && index === parts.length - 1) input.reply_markup = keyboard;
     const sent = await deps.telegram.sendMessage(input);
     if (!sent.ok) {
       const ambiguous = sent.ambiguous === true;
@@ -148,7 +162,15 @@ export async function handleSend(request: Request, deps: AppDeps): Promise<Respo
     await afterMessage(deps, scope, auth.wakeId);
   }
 
-  deps.log({ event: "send", chat_id: chatId, parts: parts.length, final, silent, wake_id: auth.wakeId });
+  deps.log({
+    event: "send",
+    chat_id: chatId,
+    parts: parts.length,
+    final,
+    silent,
+    wake_id: auth.wakeId,
+    ...(buttonCount > 0 ? { button_count: buttonCount } : {}),
+  });
   return json(200, { ok: true, message_ids: messageIds });
 }
 

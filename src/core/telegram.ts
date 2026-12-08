@@ -1,6 +1,10 @@
 import { isPlausibleBotToken } from "./config.js";
 import { mayHaveBeenReceived } from "./http.js";
 
+export interface InlineKeyboardMarkup {
+  inline_keyboard: { text: string; callback_data: string }[][];
+}
+
 export interface SendMessageInput {
   chat_id: string;
   text: string;
@@ -8,6 +12,7 @@ export interface SendMessageInput {
   reply_to_message_id?: number;
   /** Telegram: "Sends the message silently. Users will receive a notification with no sound." */
   disable_notification?: boolean;
+  reply_markup?: InlineKeyboardMarkup;
 }
 
 export type SendMessageResult =
@@ -44,6 +49,15 @@ export interface TelegramClient {
     draft_id: number;
     message_thread_id?: number;
     text?: string;
+  }): Promise<CallResult>;
+  /** Stops the loading spinner on an inline button. No toast. */
+  answerCallbackQuery(input: { callback_query_id: string }): Promise<CallResult>;
+  /** Replace the question text and, with an empty keyboard, remove the buttons. */
+  editMessageText(input: {
+    chat_id: string;
+    message_id: number;
+    text: string;
+    reply_markup?: InlineKeyboardMarkup;
   }): Promise<CallResult>;
 }
 
@@ -110,6 +124,7 @@ export function createTelegramClient(options: {
       };
       if (input.message_thread_id !== undefined) payload.message_thread_id = input.message_thread_id;
       if (input.disable_notification !== undefined) payload.disable_notification = input.disable_notification;
+      if (input.reply_markup) payload.reply_markup = input.reply_markup;
       if (input.reply_to_message_id !== undefined) {
         // If the original message was deleted, still deliver the answer.
         payload.reply_parameters = {
@@ -177,6 +192,18 @@ export function createTelegramClient(options: {
       };
       if (input.message_thread_id !== undefined) payload.message_thread_id = input.message_thread_id;
       return simpleCall("sendMessageDraft", payload);
+    },
+    async answerCallbackQuery(input) {
+      return simpleCall("answerCallbackQuery", { callback_query_id: input.callback_query_id });
+    },
+    async editMessageText(input) {
+      const payload: Record<string, unknown> = {
+        chat_id: input.chat_id,
+        message_id: input.message_id,
+        text: input.text,
+      };
+      if (input.reply_markup) payload.reply_markup = input.reply_markup;
+      return simpleCall("editMessageText", payload);
     },
   };
 

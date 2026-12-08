@@ -52,12 +52,17 @@ describe("wake schema file", () => {
   it("matches the version and the top-level and reply fields the bridge sends", async () => {
     const schema = JSON.parse(readFileSync(new URL(`../schema/wake-event.v${SCHEMA_VERSION}.json`, import.meta.url), "utf8")) as {
       required: string[];
-      properties: { schema_version: { const: number }; reply: { required: string[] } };
+      properties: {
+        schema_version: { const: number };
+        addressed_how: { enum: string[] };
+        reply: { required: string[] };
+      };
     };
     const app = createTestApp();
     await postUpdate(app.deps, app.tasks, dmUpdate("hi"));
     const payload = app.calls.find((item) => item.url.startsWith("https://grok.example/hook"))?.body as WakeEvent;
     expect(schema.properties.schema_version.const).toBe(payload.schema_version);
+    expect(schema.properties.addressed_how.enum).toContain("button");
     expect(Object.keys(payload).filter((key) => key !== "untrusted_content_notice").sort()).toEqual([...schema.required].sort());
     expect(Object.keys(payload.reply).sort()).toEqual([...schema.properties.reply.required].sort());
   });

@@ -273,6 +273,8 @@ Content-Type: application/json
 Example shape, using values from the payload only:
 {"chat_id":"<reply.chat_id>","text":"...","message_thread_id":null,"reply_to_message_id":0,"final":true}
 
+You can ask with buttons on the final message only. Add "buttons": a list of 1 to 12 labels, or rows such as [["Yes","No"],["Not sure"]]. A flat list is one button per row. Each label is at most 64 characters. Do not put buttons on a progress line. A tap wakes you again: addressed_how is "button", message.text is the label, message.reply_to is the question. Answer that choice. They can type their own words instead of tapping; that message is ordinary, and the buttons stay until someone taps one. A tap has typing, and no 👀.
+
 Send the final answer exactly once. Answer each reply.wake_id once. Send every message through reply.send_url.
 After an ambiguous result, treat the message as sent. A timeout, no response, or "ambiguous": true means it may already be in the chat. If that was the final answer, POST to reply.typing_stop_url once and stop.
 Repeat a final at most once. The bridge answers "already_sent": true if it was delivered.
@@ -313,7 +315,9 @@ npm run set-commands
 
 - the URL `PUBLIC_BASE_URL + PATH_PREFIX + /webhook`,
 - `secret_token` set to `TELEGRAM_WEBHOOK_SECRET`, and
-- `allowed_updates` of `message` and `edited_message`.
+- `allowed_updates` of `message`, `edited_message`, and `callback_query`.
+
+`callback_query` is a tap on an answer button. A webhook registered without it never delivers taps. After an upgrade that adds buttons, run `npm run set-webhook` again. If the routine was saved before buttons existed, add the buttons paragraph from the step 9 prompt to its saved prompt.
 
 `set-commands` registers `/ask` and `/help` so clients can autocomplete them. Run it once.
 
@@ -368,7 +372,8 @@ If the group was upgraded from a basic group, its chat id changed. Look for a `c
 | `webhook-info` shows `last_error_message` | The bridge returned a non-2xx or timed out. Read the message. The usual causes are a wrong secret or a bad URL. Fix it, then run `npm run set-webhook` again. |
 | `pending_update_count` keeps rising | The HTTPS endpoint is down, or the URL is missing the `/webhook` path. `curl` the `/healthz` URL. |
 | `getUpdates` is empty | `npm run get-updates` takes no offset. Run `npm run webhook-info`. When `url` is set, `pending_update_count` can be 1 and `getUpdates` is still empty. Run `npm run delete-webhook`, then `npm run get-updates`, then `npm run set-webhook` again. |
-| The bot is silent in a group, and direct messages work | The message needs a mention, `/ask`, `/help`, or a reply to the bot. With privacy mode on, a bare `/ask` can go to another bot, and a mention can fail to arrive. Try `/ask@BotUsername`. |
+| The bot is silent in a group, and direct messages work | The message needs a mention, `/ask`, `/help`, a reply to the bot, or a tap on the bot's buttons. With privacy mode on, a bare `/ask` can go to another bot, and a mention can fail to arrive. Try `/ask@BotUsername`. |
+| A button tap spins and then nothing happens | Run `npm run set-webhook` again so `allowed_updates` includes `callback_query`. Then confirm the routine prompt tells the assistant to read `addressed_how` `button`. |
 | The bot sees commands, but replies and mentions are missing | Privacy mode changed after the bot joined. Remove the bot and add it again. |
 | Log reason `not_allowlisted` | Add that `user_id` or `chat_id`, and redeploy. A user id also opens direct messages. |
 | Log reason `not_addressed` | Group chatter, working as designed. Mention, command, or reply. |

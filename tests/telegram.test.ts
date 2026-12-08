@@ -117,6 +117,43 @@ describe("progress calls", () => {
     expect(calls[0]?.body).toEqual({ chat_id: 42, draft_id: 11, text: "" });
   });
 
+  it("passes an inline keyboard through to sendMessage", async () => {
+    const { client, calls } = recorder(() => Response.json({ ok: true, result: { message_id: 1 } }));
+    await client.sendMessage({
+      chat_id: "42",
+      text: "Pick one",
+      reply_markup: { inline_keyboard: [[{ text: "Sunscreen", callback_data: "b:0" }]] },
+    });
+    expect(calls[0]?.body).toEqual({
+      chat_id: "42",
+      text: "Pick one",
+      reply_markup: { inline_keyboard: [[{ text: "Sunscreen", callback_data: "b:0" }]] },
+    });
+  });
+
+  it("answers a button tap and can clear the keyboard", async () => {
+    const { client, calls } = recorder();
+    expect(await client.answerCallbackQuery({ callback_query_id: "q1" })).toEqual({ ok: true });
+    expect(await client.editMessageText({
+      chat_id: "42",
+      message_id: 9,
+      text: "Pick one\n\n→ Sunscreen",
+      reply_markup: { inline_keyboard: [] },
+    })).toEqual({ ok: true });
+    expect(calls.map((call) => ({ url: call.url.split("/").pop(), body: call.body }))).toEqual([
+      { url: "answerCallbackQuery", body: { callback_query_id: "q1" } },
+      {
+        url: "editMessageText",
+        body: {
+          chat_id: "42",
+          message_id: 9,
+          text: "Pick one\n\n→ Sunscreen",
+          reply_markup: { inline_keyboard: [] },
+        },
+      },
+    ]);
+  });
+
   it("passes disable_notification through to sendMessage", async () => {
     const { client, calls } = recorder(() => Response.json({ ok: true, result: { message_id: 1 } }));
     await client.sendMessage({ chat_id: "42", text: "quiet", disable_notification: true });

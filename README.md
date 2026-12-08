@@ -182,6 +182,25 @@ The token lasts `REPLY_TOKEN_TTL_SECONDS` (30 minutes by default). It works for 
 - **`idempotency_key` on progress lines.** Use 1 to 128 characters from `A-Z a-z 0-9 . _ : -`. A repeat of a delivered key returns `already_sent`. Operator sends with `OUTBOUND_API_KEY` accept a key too.
 - **An ambiguous send counts as sent.** The bridge retries a Telegram send only on HTTP 429. After a timeout, a reset, a 5xx, or an unreadable 200, it returns `502 {"ok": false, "ambiguous": true, "error": "telegram_send_ambiguous"}`. A repeat of that final or key returns `409 {"ambiguous": true, "error": "previous_send_ambiguous"}`. A definite failure (`"ambiguous": false`) frees the final or key, so the missing part can go out once.
 
+### Answer buttons
+
+A final `/send` can include `buttons`. The bridge attaches a Telegram inline keyboard. A flat list is one button per row. A list of lists is rows, for example `[["Yes", "No"], ["Not sure"]]`. There are at most 12 buttons, at most 8 in a row, and each label is at most 64 characters. Labels are not links.
+
+```bash
+curl -sS -X POST "$SEND_URL" \
+  -H "Authorization: Bearer $REPLY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"chat_id":"123","text":"What should we pack first?","buttons":["Sunscreen","A snorkel mask","A good mood"],"final":true}'
+```
+
+A tap arrives as a new wake. `addressed_how` is `button`, `message.text` is the label, and `message.reply_to` is the question. The bridge dismisses the loading spinner, writes the choice under the question, and removes the keyboard. A second tap on that message does not wake the bot. Typing starts. There is no 👀, because the tap is not its own message. The person can still type their own answer. That is an ordinary message, and the buttons stay until someone taps one.
+
+Buttons on a progress line are `400 {"error": "buttons_not_final"}`. A malformed `buttons` value is `400 {"error": "bad_buttons"}`.
+
+Telegram delivers taps only after `allowed_updates` includes `callback_query`. `npm run set-webhook` sets that. Run it again on a bridge that was registered before buttons existed.
+
+In a group, a tap wakes the bot without a mention. The chat or the person still has to be allowlisted.
+
 ## Hosts
 
 | Host | Typing indicator | Dedupe and state |
@@ -303,7 +322,7 @@ npm run cf:dev
 npm run cf:deploy
 ```
 
-`set-webhook`, `set-commands`, `webhook-info`, `get-updates`, and `delete-webhook` read `.env`. `get-updates` calls `getUpdates` with no offset. `set-webhook` subscribes Telegram to `message` and `edited_message`, and refuses an invalid webhook secret or a non-https `PUBLIC_BASE_URL`. The scripts print Telegram's `ok`, `description`, and `result` fields.
+`set-webhook`, `set-commands`, `webhook-info`, `get-updates`, and `delete-webhook` read `.env`. `get-updates` calls `getUpdates` with no offset. `set-webhook` subscribes Telegram to `message`, `edited_message`, and `callback_query`, and refuses an invalid webhook secret or a non-https `PUBLIC_BASE_URL`. The scripts print Telegram's `ok`, `description`, and `result` fields.
 
 ## Security
 
@@ -316,7 +335,7 @@ npm run cf:deploy
 - Text from Telegram users (text, names, titles, `reply_to`, `short_term`) is untrusted. The bridge strips control, bidi, zero-width-space, and Unicode tag characters, caps sizes, escapes `<`, `>`, and `&` in the forwarded JSON, and adds `untrusted_content_notice`. The routine prompt tells the assistant to treat that content as data and to send only to the pinned bridge origin.
 - Telegram calls go only to `api.telegram.org`, and only with a well-formed bot token.
 - `/send` checks the bearer before it reads the body.
-- The bridge splits outgoing text at 4096 UTF-16 units, on a paragraph, then a line, then a hard cut that keeps surrogate pairs whole. It sends plain text. On HTTP 429 it waits `retry_after` when that is 5 seconds or less, at most twice, and returns longer waits to the caller as `retry_after`.
+- The bridge splits outgoing text at 4096 UTF-16 units, on a paragraph, then a line, then a hard cut that keeps surrogate pairs whole. Outgoing messages are plain text. Optional `buttons` are labels the bridge turns into callback buttons. Callback data is an index, and the label is read back from that button, so the assistant cannot attach a URL or any other reply markup. On HTTP 429 it waits `retry_after` when that is 5 seconds or less, at most twice, and returns longer waits to the caller as `retry_after`.
 - Logs are single-line JSON. They carry drop reasons (`not_allowlisted`, `not_addressed`, `duplicate`, `rate_limited`) with chat and user ids, which you need for the allowlist. The logger redacts secrets and bearer values.
 - Keep secrets in the gitignored `.env`. Cloudflare, Vercel, Fly.io, Railway, Render, and a VPS load that file. `.env.example` holds placeholders.
 

@@ -12,7 +12,8 @@ export function setWebhookBody(webhookUrl: string, secretToken: string): {
   return {
     url: webhookUrl,
     secret_token: secretToken,
-    allowed_updates: ["message", "edited_message"],
+    // callback_query is a tap on an inline button. Without it, Telegram never delivers the choice.
+    allowed_updates: ["message", "edited_message", "callback_query"],
     drop_pending_updates: false,
   };
 }

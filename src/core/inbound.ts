@@ -1,5 +1,6 @@
 import { classifyAddress, messageText, senderUser, topicThreadId } from "./address.js";
 import { isAllowlisted } from "./allowlist.js";
+import { buttonChoiceText, readButtonPress } from "./buttons.js";
 import { secretsEqual } from "./crypto.js";
 import { safeErrorMessage } from "./log.js";
 import { runInBackground, type AppDeps } from "./deps.js";
@@ -8,7 +9,7 @@ import { json, readLimitedBody } from "./http.js";
 import { buildWakeEvent, toContextMessage } from "./payload.js";
 import { MESSAGE_CLAIM_TTL_MS, rateChatKey, rateUserKey, scopeKey } from "./store.js";
 import { fastGreetingReply } from "./text.js";
-import { TELEGRAM_SECRET_HEADER, type TelegramMessage, type TelegramUpdate, type TypingStart } from "./types.js";
+import { TELEGRAM_SECRET_HEADER, type TelegramCallbackQuery, type TelegramMessage, type TelegramUpdate, type TypingStart } from "./types.js";
 
 export async function handleWebhook(request: Request, deps: AppDeps): Promise<Response> {
   // Empty, too short, or outside Telegram's secret_token charset all fail closed.
@@ -74,6 +75,8 @@ async function handleClaimedUpdate(
   update: TelegramUpdate,
   now: number,
 ): Promise<Response> {
+  if (update.callback_query) return handleButtonPress(deps, update, now);
+
   if (update.channel_post || update.edited_channel_post) {
     deps.log({ event: "update_dropped", reason: "ignored_channel", update_id: update.update_id });
     return json(200, { ok: true });
@@ -230,6 +233,166 @@ async function handleClaimedUpdate(
 
   runInBackground(deps, "wake_background_failed", () => deliverWake(deps, message, session, wake, chatId, threadId));
   return json(200, { ok: true });
+}
+
+/**
+ * A tap on an inline button. The choice becomes a wake: message text is the
+ * label, and reply_to is the question. One question message wakes at most once.
+ */
+async function handleButtonPress(deps: AppDeps, update: TelegramUpdate, now: number): Promise<Response> {
+  const query = update.callback_query;
+  const read = readButtonPress(query, now);
+  if (!read.ok) {
+    if (read.callbackQueryId) dismissButton(deps, read.callbackQueryId);
+    deps.log({
+      event: "update_dropped",
+      reason: read.reason,
+      update_id: update.update_id,
+      ...callbackIds(query),
+    });
+    return json(200, { ok: true });
+  }
+
+  const { press } = read;
+  const chatId = String(press.message.chat.id);
+  const userId = press.message.from ? String(press.message.from.id) : null;
+  if (!isAllowlisted(userId, chatId, deps.config)) {
+    dismissButton(deps, press.callbackQueryId);
+    deps.log({
+      event: "update_dropped",
+      reason: "not_allowlisted",
+      update_id: update.update_id,
+      chat_id: chatId,
+      user_id: userId,
+    });
+    return json(200, { ok: true });
+  }
+
+  const threadId = topicThreadId(press.message);
+  const chatRate = await deps.store.hitRate(rateChatKey(chatId), now, deps.config.rateLimitWindowMs, deps.config.rateLimitMax);
+  const userRate = userId
+    ? await deps.store.hitRate(rateUserKey(chatId, userId), now, deps.config.rateLimitWindowMs, deps.config.rateLimitMax)
+    : { allowed: true, count: 0 };
+  if (!chatRate.allowed || !userRate.allowed) {
+    // Leave the buttons. They can tap again once the window passes.
+    dismissButton(deps, press.callbackQueryId);
+    deps.log({
+      event: "update_dropped",
+      reason: "rate_limited",
+      update_id: update.update_id,
+      chat_id: chatId,
+      user_id: userId,
+    });
+    return json(200, { ok: true });
+  }
+
+  if (!deps.config.replyTokenSecret || !deps.config.publicBaseUrl) {
+    dismissButton(deps, press.callbackQueryId);
+    logReplyNotConfigured(deps, update.update_id, chatId);
+    return json(200, { ok: true });
+  }
+
+  // Claim before remembering the choice. A second tap on the same question must not
+  // replace the stored label with a different button.
+  if (!await claimMessage(deps, update.update_id, chatId, press.message.message_id, false, now)) {
+    dismissButton(deps, press.callbackQueryId);
+    return json(200, { ok: true });
+  }
+
+  const scope = scopeKey(chatId, threadId);
+  const contextMessage = toContextMessage(press.message);
+  let shortTerm: Awaited<ReturnType<AppDeps["store"]["pushContext"]>> = [];
+  if (contextMessage) {
+    shortTerm = await deps.store.pushContext(scope, contextMessage, deps.config.contextLimit);
+  }
+  const wake = await buildWakeEvent({
+    config: deps.config,
+    message: press.message,
+    edited: false,
+    updateId: update.update_id,
+    addressedHow: "button",
+    command: null,
+    shortTerm,
+    nowMs: now,
+  });
+  if (!wake) {
+    dismissButton(deps, press.callbackQueryId);
+    logReplyNotConfigured(deps, update.update_id, chatId);
+    return json(200, { ok: true });
+  }
+
+  const tokenExpiry = Date.parse(wake.reply.expires_at);
+  const session: TypingStart = {
+    scopeKey: scope,
+    chatId,
+    threadId,
+    refreshMs: deps.config.typingRefreshMs,
+    wakeId: wake.reply.wake_id,
+    // The question is the bot's own message, so it gets no 👀. The id still keys a draft.
+    messageId: press.message.message_id,
+    reaction: null,
+    draft: deps.config.draftPlaceholder && press.message.chat.type === "private",
+    startedAt: now,
+    leaseMs: deps.config.typingLeaseMs,
+    deadline: Number.isFinite(tokenExpiry)
+      ? Math.min(now + deps.config.typingMaxMs, tokenExpiry)
+      : now + deps.config.typingMaxMs,
+  };
+
+  deps.log({
+    event: "wake",
+    update_id: update.update_id,
+    chat_id: chatId,
+    user_id: userId,
+    addressed_how: "button",
+    edited: false,
+  });
+
+  runInBackground(deps, "button_wake_failed", async () => {
+    await answerCallback(deps, press.callbackQueryId);
+    const edited = await deps.telegram.editMessageText({
+      chat_id: chatId,
+      message_id: press.message.message_id,
+      text: buttonChoiceText(press.questionText, press.label, press.actorName),
+      reply_markup: { inline_keyboard: [] },
+    });
+    if (!edited.ok) deps.log({ event: "button_edit_failed", chat_id: chatId, status: edited.status });
+    await deliverWake(deps, press.message, session, wake, chatId, threadId);
+  });
+  return json(200, { ok: true });
+}
+
+function dismissButton(deps: AppDeps, callbackQueryId: string): void {
+  runInBackground(deps, "button_ack_failed", () => answerCallback(deps, callbackQueryId));
+}
+
+async function answerCallback(deps: AppDeps, callbackQueryId: string): Promise<void> {
+  const answered = await deps.telegram.answerCallbackQuery({ callback_query_id: callbackQueryId });
+  if (!answered.ok) deps.log({ event: "callback_answer_failed", status: answered.status });
+}
+
+function logReplyNotConfigured(deps: AppDeps, updateId: number, chatId: string): void {
+  deps.log({
+    event: "wake_skipped",
+    level: "error",
+    reason: "reply_not_configured",
+    missing_or_invalid: ["REPLY_TOKEN_SECRET", "PUBLIC_BASE_URL"].filter((name) =>
+      name === "REPLY_TOKEN_SECRET" ? !deps.config.replyTokenSecret : !deps.config.publicBaseUrl),
+    update_id: updateId,
+    chat_id: chatId,
+  });
+}
+
+function callbackIds(query: TelegramCallbackQuery | undefined): { chat_id?: string; user_id?: string } {
+  const chat = query?.message?.chat;
+  const chatId = chat && typeof chat.id === "number" && Number.isSafeInteger(chat.id) ? String(chat.id) : undefined;
+  const userId = query?.from && typeof query.from.id === "number" && Number.isSafeInteger(query.from.id)
+    ? String(query.from.id)
+    : undefined;
+  return {
+    ...(chatId ? { chat_id: chatId } : {}),
+    ...(userId ? { user_id: userId } : {}),
+  };
 }
 
 /**

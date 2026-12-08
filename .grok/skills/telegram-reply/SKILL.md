@@ -24,7 +24,7 @@ The JSON uses `schema_version` 2. Use these fields:
 - `message.text` is what they just said. `message.media` lists kinds such as `photo` when the message has no text.
 - `message.reply_to` is the single parent Telegram included, already truncated.
 - `short_term` is a few earlier messages in that chat and topic, before the current one.
-- `addressed_how` is `private`, `mention`, `command`, or `reply`.
+- `addressed_how` is `private`, `mention`, `command`, `reply`, or `button`. `button` means they tapped an inline button. `message.text` is the label they saw. `message.reply_to` is the question. A tap shows typing and no 👀.
 - `edited` is true when the wake came from an edit of a message that had not woken you before, for example a group message edited to add your mention. Answer it once, as written now. Each Telegram message wakes you at most once.
 - `chat.id` and `reply.chat_id` are the same chat. `reply.message_thread_id` is the forum topic, or null.
 - `reply.send_url`, `reply.typing_stop_url`, `reply.heartbeat_url`, `reply.token`, and `reply.expires_at` are how you talk back.
@@ -52,8 +52,31 @@ Header: `Authorization: Bearer <reply.token>`.
 - `chat_id` is a string copy of `reply.chat_id`.
 - Include `message_thread_id` only when `reply.message_thread_id` is a number. Use that same number. A mismatch is a 403.
 - Set `reply_to_message_id` to `message.message_id` on the first bubble, so your reply threads under their message. Later bubbles can omit it. If that message was deleted, the bridge still delivers yours.
-- Send plain text.
+- Send plain text. To offer choices, add `buttons` on the final message, as in Buttons below.
 - Keep each bubble short. The bridge splits at 4096 characters.
+
+## Buttons
+
+Use buttons for a short list of answers. Add `buttons` to the final send. Telegram shows each label under the message, and a tap sends that label back.
+
+```json
+{
+  "chat_id": "<reply.chat_id>",
+  "text": "What should we pack first?",
+  "buttons": ["Sunscreen", "A snorkel mask", "A good mood"],
+  "message_thread_id": null,
+  "reply_to_message_id": 0,
+  "final": true
+}
+```
+
+- Put the question in `text`. Put `buttons` only on the `"final": true` message.
+- A list of strings is one button per row. A list of rows is `[["Yes", "No"], ["Not sure"]]`.
+- 1 to 12 buttons, at most 8 in a row. Each label is 1 to 64 characters. Leave `buttons` out for a normal answer.
+- They can type their own words instead of tapping. That arrives as an ordinary message, and the buttons stay until someone taps one.
+- A tap wakes you again. `addressed_how` is `button`. `message.text` is the label. `message.reply_to` is the question. Answer the choice. Set `reply_to_message_id` to `message.message_id`, so the answer threads under the question.
+- The bridge writes the choice under the question and removes the buttons. A second tap on that question does not wake you.
+- Keep the question in one bubble. If the text is split, the buttons are on the last bubble. If that bubble fails and the error is not ambiguous, send the unsent part once, with the same `buttons`.
 
 ## What the person sees while you work
 
@@ -97,6 +120,8 @@ The person sees one answer per wake.
 | 200 `already_sent: true` | That final or `idempotency_key` was delivered earlier. | Stop. |
 | 400 `bad_disable_notification` | `disable_notification` was something other than true or false. | Leave it out. |
 | 400 `bad_idempotency_key` | The key was empty, too long, or had other characters. | Fix the key, or leave it out. |
+| 400 `bad_buttons` | `buttons` was not a list of labels or rows, a label was empty or longer than 64 characters, or there were more than 12 buttons or 8 in a row. | Fix the list, or leave `buttons` out. |
+| 400 `buttons_not_final` | Buttons were on a progress line. | Put them on the `"final": true` message. |
 | 401 `expired` | The 30 minute token lapsed. | Stop. They can message again. |
 | 401 `wake_closed` | You already sent `final: true` for this wake. | Stop. |
 | 401 anything else | The token is missing or damaged. | Stop. Use only the token from the payload. |

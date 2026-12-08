@@ -53,6 +53,9 @@ export interface TelegramMessage {
   is_automatic_forward?: boolean;
   sender_chat?: TelegramChat;
   reply_to_message?: TelegramMessage;
+  reply_markup?: {
+    inline_keyboard?: TelegramInlineButton[][];
+  };
   migrate_to_chat_id?: number;
   migrate_from_chat_id?: number;
   photo?: unknown[];
@@ -68,12 +71,26 @@ export interface TelegramMessage {
   poll?: unknown;
 }
 
+export interface TelegramInlineButton {
+  text?: string;
+  callback_data?: string;
+}
+
+/** A tap on an inline button. `data` is the callback_data the bridge stored, not a label to trust. */
+export interface TelegramCallbackQuery {
+  id?: string;
+  from?: TelegramUser;
+  message?: TelegramMessage;
+  data?: string;
+}
+
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
   edited_message?: TelegramMessage;
   channel_post?: TelegramMessage;
   edited_channel_post?: TelegramMessage;
+  callback_query?: TelegramCallbackQuery;
 }
 
 export interface PublicUser {
@@ -116,7 +133,7 @@ export interface WakeEvent {
   update_id: number;
   timestamp: string;
   edited: boolean;
-  addressed_how: "private" | "mention" | "command" | "reply";
+  addressed_how: "private" | "mention" | "command" | "reply" | "button";
   command: string | null;
   chat: {
     id: string;
