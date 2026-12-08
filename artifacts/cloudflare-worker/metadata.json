@@ -1,0 +1,91 @@
+{
+  "script_name": "grokbot-telegram",
+  "account_id": "2151a7eb96380d41592181f0ed64efd3",
+  "downloaded_at_utc": "2026-12-08T18:41:21Z",
+  "live_version": {
+    "id": "0154bdcf-6116-4262-b6b0-eeb15219b4d8",
+    "number": 11,
+    "created_on": "2026-12-08T14:15:25.762462Z",
+    "source": "wrangler",
+    "author_email": "majshev.kiriil@gmail.com",
+    "triggered_by": "version_upload"
+  },
+  "compatibility_date": "2026-01-15",
+  "compatibility_flags": [],
+  "usage_model": "standard",
+  "migration_tag": "v1",
+  "handlers": [
+    "fetch"
+  ],
+  "named_handlers": [
+    {
+      "name": "ChatSession",
+      "handlers": [
+        "class"
+      ]
+    },
+    {
+      "name": "handleCloudflare",
+      "handlers": [
+        "class"
+      ]
+    }
+  ],
+  "entrypoint": "worker.js",
+  "etag": "56397b3ca347fb8f2475af8355e673a77e33341dd12c62f3d64e1067898be904",
+  "bindings": [
+    {
+      "name": "ALLOWLIST_USER_IDS",
+      "type": "secret_text"
+    },
+    {
+      "class_name": "ChatSession",
+      "name": "CHAT_SESSION",
+      "namespace_id": "7d071d02b47944d58880953de08cd6e7",
+      "type": "durable_object_namespace"
+    },
+    {
+      "name": "GROK_WEBHOOK_SENDER_KEY",
+      "type": "secret_text"
+    },
+    {
+      "name": "GROK_WEBHOOK_URL",
+      "type": "secret_text"
+    },
+    {
+      "name": "PUBLIC_BASE_URL",
+      "type": "secret_text"
+    },
+    {
+      "name": "REPLY_TOKEN_SECRET",
+      "type": "secret_text"
+    },
+    {
+      "name": "TELEGRAM_BOT_TOKEN",
+      "type": "secret_text"
+    },
+    {
+      "name": "TELEGRAM_BOT_USERNAME",
+      "type": "secret_text"
+    },
+    {
+      "name": "TELEGRAM_WEBHOOK_SECRET",
+      "type": "secret_text"
+    }
+  ],
+  "secret_binding_names": [
+    "ALLOWLIST_USER_IDS",
+    "GROK_WEBHOOK_SENDER_KEY",
+    "GROK_WEBHOOK_URL",
+    "PUBLIC_BASE_URL",
+    "REPLY_TOKEN_SECRET",
+    "TELEGRAM_BOT_TOKEN",
+    "TELEGRAM_BOT_USERNAME",
+    "TELEGRAM_WEBHOOK_SECRET"
+  ],
+  "notes": [
+    "This is the bundled Worker downloaded from Cloudflare Workers content/v2 API.",
+    "Secret values are intentionally omitted; only binding names and non-secret config are stored.",
+    "Source TypeScript remains under src/; this snapshot is the deployed artifact."
+  ]
+}
