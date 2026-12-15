@@ -9,6 +9,7 @@ export default tseslint.config(
       "node_modules/**",
       ".wrangler/**",
       ".vercel/**",
+      "artifacts/**",
     ],
   },
   eslint.configs.recommended,

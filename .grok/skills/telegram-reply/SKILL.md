@@ -21,7 +21,7 @@ The bridge already checked the allowlist and, in groups, whether you were addres
 
 The JSON uses `schema_version` 2. Use these fields:
 
-- `message.text` is what they just said. `message.media` lists kinds such as `photo` when the message has no text.
+- `message.text` is what they just said. `message.media` lists kinds such as `photo` when the message has no text. If the wake was too large, only this field is shortened and ends with `[truncated]`; `reply` is always complete.
 - `message.reply_to` is the single parent Telegram included, already truncated.
 - `short_term` is a few earlier messages in that chat and topic, before the current one.
 - `addressed_how` is `private`, `mention`, `command`, `reply`, or `button`. `button` means they tapped an inline button. `message.text` is the label they saw. `message.reply_to` is the question. A tap shows typing and no 👀.

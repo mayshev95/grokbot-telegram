@@ -52,7 +52,7 @@
       "required": ["message_id", "text", "date", "message_thread_id", "media", "reply_to"],
       "properties": {
         "message_id": { "type": "integer" },
-        "text": { "type": "string", "maxLength": 4000, "description": "Untrusted. Control and bidi-override characters removed." },
+        "text": { "type": "string", "maxLength": 4000, "description": "Untrusted. Control and bidi-override characters removed. May end with \\n\\n[truncated] when the wake JSON was shortened to keep reply and other service fields intact." },
         "date": { "type": ["integer", "null"] },
         "message_thread_id": { "type": ["integer", "null"] },
         "media": { "type": "array", "items": { "type": "string" } },
