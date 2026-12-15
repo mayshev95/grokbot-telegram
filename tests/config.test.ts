@@ -122,6 +122,7 @@ describe("progress settings", () => {
     expect(config.progressReaction).toBe("👀");
     expect(config.forwardFailureText).toBe("Sorry — I couldn't pick that up just now. Mind sending it again?");
     expect(config.draftPlaceholder).toBe(false);
+    expect(config.maxWakeBodyBytes).toBe(100_000);
   });
 
   it("clamps timings to sane bounds and keeps the lease under the ceiling", () => {

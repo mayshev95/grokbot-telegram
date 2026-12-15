@@ -294,6 +294,7 @@ Messages sent as a chat (anonymous group admins, or posts as a channel) carry `s
 | `RATE_LIMIT_MAX` / `RATE_LIMIT_WINDOW_MS` | no | Default 20 wakes per minute per chat and per user in that chat. |
 | `DEDUPE_TTL_MS` | no | Default `86400000` (24 h). How long `update_id` claims and operator `idempotency_key` records last. |
 | `MAX_BODY_BYTES` | no | Default `1000000`, minimum 1024. Enforced while streaming, on every host. |
+| `MAX_WAKE_BODY_BYTES` | no | Default `100000`, minimum 4096. Cap on the JSON wake POSTed to Grok Bot. Over that, only `message.text` is shortened and marked `[truncated]`; `reply` and other service fields stay intact and are encoded first. |
 | `ALLOW_INSECURE_WEBHOOK` | no | Default `false`. Allows an `http://` Grok webhook for local development. |
 
 ## Endpoints

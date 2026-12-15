@@ -33,6 +33,8 @@ export interface Config {
   fastGreeting: boolean;
   outboundApiKey: string | null;
   maxBodyBytes: number;
+  /** Cap on the JSON wake POSTed to Grok Bot. Oversize wakes shrink message.text only. */
+  maxWakeBodyBytes: number;
   dedupeTtlMs: number;
   allowInsecureWebhook: boolean;
   /** Names of settings that were present but rejected. Never contains values. */
@@ -218,6 +220,8 @@ export function loadConfig(env: EnvSource): Config {
     fastGreeting: readBool(env, "FAST_GREETING"),
     outboundApiKey: outbound.length >= MIN_OUTBOUND_KEY_LENGTH ? outbound : null,
     maxBodyBytes: Math.max(1024, readInt(env, "MAX_BODY_BYTES", 1_000_000)),
+    // Keep wakes well under typical prompt/event caps; shrink message.text if needed.
+    maxWakeBodyBytes: Math.max(4096, readInt(env, "MAX_WAKE_BODY_BYTES", 100_000)),
     dedupeTtlMs: Math.max(1000, readInt(env, "DEDUPE_TTL_MS", 86_400_000)),
     allowInsecureWebhook,
     problems,
